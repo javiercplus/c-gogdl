@@ -6,3 +6,4 @@ Exec=c-gogdl
 Icon=c-gogdl
 Terminal=true
 Categories=Game;Utility;
+StartupWMClass=c-gogdl
