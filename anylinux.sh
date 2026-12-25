@@ -35,6 +35,9 @@ export DESKTOP=/usr/share/applications/c-gogdl.desktop
 export MAIN_BIN=c-gogdl
 export OUTPATH OUTNAME UPINFO
 export DEPLOY_QT=1
+export DEPLOY_OPENGL=0
+export DEPLOY_VULKAN=0
+export SCAN_COMMON_DLOPEN_LIBS=0
 export STRACE_MODE=1
 # c-gogdl launches external games/processes; avoid preloading anylinux.so into them.
 export ANYLINUX_LIB=0
