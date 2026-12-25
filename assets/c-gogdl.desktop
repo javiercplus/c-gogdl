@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=c-gogdl
+Comment=GOG downloader in C++
+Exec=c-gogdl
+Icon=c-gogdl
+Terminal=true
+Categories=Game;Utility;

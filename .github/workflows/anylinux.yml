@@ -1,0 +1,109 @@
+name: AnyLinux Latest
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: anylinux-latest
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build ${{ matrix.arch }} AnyLinux AppImage
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container: ghcr.io/pkgforge-dev/archlinux:latest
+    env:
+      ARCH: ${{ matrix.arch }}
+      OUTNAME: c-gogdl-${{ matrix.arch }}.AppImage
+      CHANNEL: latest
+    steps:
+      - name: Install build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            git base-devel cmake ninja qt6-base openssl \
+            patchelf strace zsync curl wget ca-certificates file xz zstd
+
+      - uses: actions/checkout@v4
+
+      - name: Build AnyLinux AppImage
+        run: |
+          chmod +x anylinux.sh
+          sh ./anylinux.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: c-gogdl-${{ matrix.arch }}-latest
+          path: dist/*
+
+  smoke-test:
+    name: Smoke test ${{ matrix.arch }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: c-gogdl-${{ matrix.arch }}-latest
+
+      - name: Run AppImage
+        run: |
+          APP=$(find . -name '*.AppImage' -type f | head -n 1)
+          [ -n "$APP" ] || { echo "::error::AppImage not found"; exit 1; }
+          chmod +x "$APP"
+          APPIMAGE_EXTRACT_AND_RUN=1 "$APP" --help > help.log 2>&1
+          cat help.log
+          grep -q 'c-gogdl' help.log || { echo "::error::AppImage did not run"; exit 1; }
+          if grep -E 'GLIBC_|error while loading shared libraries' help.log; then
+            echo "::error::GLIBC/shared library regression"
+            exit 1
+          fi
+          echo "smoke-test OK"
+
+  release:
+    name: Publish latest release
+    needs: [build, smoke-test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+          path: dist
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Latest build
+          body: |
+            Automated AnyLinux AppImage builds of c-gogdl (x86_64 and aarch64).
+
+            - Bundled glibc/loader, Qt6 and OpenSSL (quick-sharun/sharun).
+            - Works on glibc and musl distributions, NixOS, etc.
+            - If FUSE is not available, run with `--appimage-extract-and-run`.
+          files: |
+            dist/*.AppImage
+            dist/*.zsync
+          make_latest: true
+          overwrite_files: true
