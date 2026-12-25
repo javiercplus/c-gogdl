@@ -40,6 +40,11 @@ export STRACE_MODE=1
 export ANYLINUX_LIB=0
 export APPIMAGE_EXTRACT_AND_RUN=1
 
+# Also publish the plain ELF binary (not an AppImage).
+mkdir -p "$OUTPATH"
+install -Dm755 build/c-gogdl "$OUTPATH/c-gogdl-$ARCH"
+"$OUTPATH/c-gogdl-$ARCH" --help >/dev/null
+
 BINS="/usr/bin/c-gogdl"
 # Deploy OpenSSL explicitly so HTTPS works on distros with a different OpenSSL.
 for lib in /usr/lib/libssl.so.3 /usr/lib/libcrypto.so.3; do
@@ -48,7 +53,6 @@ done
 # shellcheck disable=SC2086
 ./quick-sharun $BINS
 
-mkdir -p "$OUTPATH"
 rm -f "$OUTPATH"/*.AppImage "$OUTPATH"/*.zsync
 ./quick-sharun --make-appimage
 ./quick-sharun --simple-test "$OUTPATH"/*.AppImage

@@ -102,8 +102,13 @@ jobs:
             - Bundled glibc/loader, Qt6 and OpenSSL (quick-sharun/sharun).
             - Works on glibc and musl distributions, NixOS, etc.
             - If FUSE is not available, run with `--appimage-extract-and-run`.
+
+            Plain ELF binaries (`c-gogdl-x86_64` / `c-gogdl-aarch64`) are also included;
+            they are dynamically linked and require Qt6 + OpenSSL installed on the host.
           files: |
             dist/*.AppImage
             dist/*.zsync
+            dist/c-gogdl-x86_64
+            dist/c-gogdl-aarch64
           make_latest: true
           overwrite_files: true
