@@ -461,13 +461,15 @@ bool resolveGameExecutable(const LaunchOptions &opts, QString &executable, QStri
 
 	QString rel = task["path"].toString();
 	rel.replace('\\', '/');
-	executable = opts.overrideExe.isEmpty() ? QDir(opts.path).filePath(rel) : opts.overrideExe;
+	executable = opts.overrideExe.isEmpty()
+		? resolveCaseInsensitivePath(opts.path, rel)
+		: opts.overrideExe;
 
 	QString relWork = task["workingDir"].toString();
 	if (!relWork.isEmpty())
 	{
 		relWork.replace('\\', '/');
-		workingDir = QDir(opts.path).filePath(relWork);
+		workingDir = resolveCaseInsensitivePath(opts.path, relWork);
 	}
 	QString rawArgs = task["arguments"].toString();
 	if (opts.overrideExe.isEmpty() && !rawArgs.isEmpty())
@@ -514,6 +516,12 @@ int cmdLaunch(Cli &cli)
 
 	QTextStream(stdout) << "Launch command: [" << command.join(", ") << "]\n";
 	std::fflush(stdout);
+
+	if (!QDir(workingDir).exists())
+	{
+		QTextStream(stderr) << "Working directory not found: " << workingDir << "\n";
+		return 1;
+	}
 
 	QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
 	if (!opts.winePrefix.isEmpty()) env.insert("WINEPREFIX", opts.winePrefix);

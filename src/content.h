@@ -46,3 +46,11 @@ bool getInfo(const InfoOptions &opts, Auth &auth, QJsonObject *out, QString *err
 
 // Downloads/updates a game using the GOG content system v2.
 bool downloadGame(const DownloadOptions &opts, Auth &auth, QString *error = nullptr);
+
+// Extracts the relative destination path under `installRoot` for a support file
+// whose manifest path has the form `<productId>/app/<rel>` (empty otherwise).
+QString supportAppRelativePath(const QString &manifestPath);
+
+// Resolves `relativePath` under `baseDir`, matching path components
+// case-insensitively on case-sensitive filesystems if the exact path is absent.
+QString resolveCaseInsensitivePath(const QString &baseDir, const QString &relativePath);

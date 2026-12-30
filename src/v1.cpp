@@ -1,4 +1,5 @@
 #include "v1.h"
+#include "dependencies.h"
 #include "http.h"
 #include "inflate.h"
 
@@ -302,6 +303,11 @@ bool v1Download(const DownloadOptions &opts, Auth &auth, QString *error)
 		}
 		if (file.write(r.body) != r.body.size()) return fail(error, "Could not write " + f.path);
 		file.close();
+	}
+	if (!manifest.dependencies.isEmpty()
+		&& !downloadGameDependencies(manifest.dependencies, installRoot, ctx.token, opts.workers, error))
+	{
+		return false;
 	}
 	return true;
 }

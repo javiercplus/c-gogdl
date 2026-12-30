@@ -44,3 +44,7 @@ add_test(NAME languages COMMAND languages-test)
 add_executable(xdelta-test tests/xdelta_test.cpp)
 target_link_libraries(xdelta-test PRIVATE cgogdl)
 add_test(NAME xdelta COMMAND xdelta-test ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures)
+
+add_executable(content-test tests/content_test.cpp)
+target_link_libraries(content-test PRIVATE cgogdl)
+add_test(NAME content COMMAND content-test)

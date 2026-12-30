@@ -1,4 +1,5 @@
 #include "content.h"
+#include "dependencies.h"
 #include "http.h"
 #include "inflate.h"
 #include "linux.h"
@@ -718,6 +719,7 @@ bool downloadGame(const DownloadOptions &opts, Auth &auth, QString *error)
 	QJsonArray endpoints;
 	if (needsChunks && !fetchSecureLinks(manifest.baseProductId, ctx.token, endpoints, error)) return false;
 
+	QSet<QString> downloadedPaths;
 	qint64 doneBytes = 0;
 	for (const auto &item : pending)
 	{
@@ -734,6 +736,7 @@ bool downloadGame(const DownloadOptions &opts, Auth &auth, QString *error)
 		}
 		file.close();
 		if (item.file.executable()) makeExecutable(item.fullPath);
+		downloadedPaths.insert(item.file.path.toLower());
 	}
 
 	for (const auto &d : manifest.dirs)
@@ -748,6 +751,26 @@ bool downloadGame(const DownloadOptions &opts, Auth &auth, QString *error)
 		QFile::remove(linkPath);
 		QFile::link(l.target, linkPath);
 	}
+	for (const auto &f : manifest.files)
+	{
+		if (!f.support()) continue;
+		const QString appRel = supportAppRelativePath(f.path);
+		if (appRel.isEmpty()) continue;
+		const QString src = safeJoin(supportRoot, f.path);
+		const QString dst = safeJoin(installRoot, appRel);
+		if (src.isEmpty() || dst.isEmpty() || !QFileInfo::exists(src)) continue;
+		if (!opts.verify && !downloadedPaths.contains(f.path.toLower()) && QFileInfo::exists(dst))
+		{
+			continue;
+		}
+		QDir().mkpath(QFileInfo(dst).absolutePath());
+		QFile::remove(dst);
+		if (!QFile::copy(src, dst))
+		{
+			return fail(error, QStringLiteral("Could not copy support file %1 to %2").arg(src, dst));
+		}
+		if (f.executable()) makeExecutable(dst);
+	}
 	if (hasOld)
 	{
 		for (const auto &f : old.files)
@@ -755,7 +778,72 @@ bool downloadGame(const DownloadOptions &opts, Auth &auth, QString *error)
 			if (newByPath.contains(f.path.toLower())) continue;
 			const QString full = safeJoin(f.support() ? supportRoot : installRoot, f.path);
 			if (!full.isEmpty() && QFileInfo::exists(full)) QFile::remove(full);
+			if (f.support())
+			{
+				const QString appRel = supportAppRelativePath(f.path);
+				const QString appFull = appRel.isEmpty() ? QString() : safeJoin(installRoot, appRel);
+				if (!appFull.isEmpty() && QFileInfo::exists(appFull)) QFile::remove(appFull);
+			}
 		}
 	}
+	if (!manifest.dependencies.isEmpty()
+		&& !downloadGameDependencies(manifest.dependencies, installRoot, ctx.token, opts.workers, error))
+	{
+		return false;
+	}
 	return saveManifest(manifest, error);
+}
+
+QString supportAppRelativePath(const QString &manifestPath)
+{
+	QString clean = manifestPath;
+	clean.replace('\\', '/');
+	const int slash = clean.indexOf('/');
+	if (slash < 0) return {};
+	const QString afterPid = clean.mid(slash + 1);
+	if (!afterPid.startsWith("app/", Qt::CaseInsensitive)) return {};
+	const QString rel = QDir::cleanPath(afterPid.mid(4));
+	if (rel.isEmpty() || rel == "." || rel == ".." || rel.startsWith("../") || QDir::isAbsolutePath(rel))
+	{
+		return {};
+	}
+	return rel;
+}
+
+QString resolveCaseInsensitivePath(const QString &baseDir, const QString &relativePath)
+{
+	QString rel = relativePath;
+	rel.replace('\\', '/');
+	const QString exact = QDir(baseDir).filePath(rel);
+	if (QFileInfo::exists(exact)) return exact;
+
+	QDir cur(baseDir);
+	const QStringList parts = rel.split('/', Qt::SkipEmptyParts);
+	for (const QString &part : parts)
+	{
+		if (part == ".") continue;
+		if (part == "..")
+		{
+			cur = QDir(cur.filePath(".."));
+			continue;
+		}
+		if (QFileInfo::exists(cur.filePath(part)))
+		{
+			cur = QDir(cur.filePath(part));
+			continue;
+		}
+		const QStringList entries = cur.entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden);
+		QString matched;
+		for (const QString &entry : entries)
+		{
+			if (entry.compare(part, Qt::CaseInsensitive) == 0)
+			{
+				matched = entry;
+				break;
+			}
+		}
+		if (matched.isEmpty()) return exact;
+		cur = QDir(cur.filePath(matched));
+	}
+	return cur.path();
 }
