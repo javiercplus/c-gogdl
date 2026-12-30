@@ -4,8 +4,7 @@ GOGDL en C++ inspirado en heroic-gogdl.
 
 ## Dependencias
 
-Solo C++17 y **Qt6 Core + Network**, que Qartridge ya requiere. No usa Python,
-`requests`, `gogdl`, `zlib` del sistema ni `xdelta3`.
+Solo C++17 y **Qt6 Core + Network**
 
 Incluye un decodificador DEFLATE/zlib propio (`src/inflate.cpp`) y un empaquetador
 gzip propio (`src/gzip.cpp`) que reusa la compresión de Qt para el stream DEFLATE.
