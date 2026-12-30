@@ -5,6 +5,8 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 
+#include <array>
+
 namespace
 {
 QNetworkRequest makeRequest(const QUrl &url, const QMap<QString, QString> &headers, int timeoutMs)
@@ -12,7 +14,7 @@ QNetworkRequest makeRequest(const QUrl &url, const QMap<QString, QString> &heade
 	QNetworkRequest req(url);
 	req.setTransferTimeout(timeoutMs);
 	req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-	req.setRawHeader("User-Agent", "c-gogdl/0.1");
+	if (!headers.contains("User-Agent")) req.setRawHeader("User-Agent", "c-gogdl/0.1");
 	for (auto i = headers.begin(); i != headers.end(); ++i)
 	{
 		req.setRawHeader(i.key().toLatin1(), i.value().toUtf8());
@@ -35,17 +37,51 @@ HttpResponse readReply(QNetworkReply *reply)
 	}
 	return out;
 }
+
+using SendFn = QNetworkReply *(*)(QNetworkAccessManager &, const QNetworkRequest &, const QByteArray &);
+
+QNetworkReply *sendGet(QNetworkAccessManager &nam, const QNetworkRequest &req, const QByteArray &)
+{
+	return nam.get(req);
+}
+QNetworkReply *sendPost(QNetworkAccessManager &nam, const QNetworkRequest &req, const QByteArray &body)
+{
+	return nam.post(req, body);
+}
+QNetworkReply *sendPut(QNetworkAccessManager &nam, const QNetworkRequest &req, const QByteArray &body)
+{
+	return nam.put(req, body);
+}
+QNetworkReply *sendDelete(QNetworkAccessManager &nam, const QNetworkRequest &req, const QByteArray &)
+{
+	return nam.deleteResource(req);
+}
+
+// Table-driven dispatch: HttpMethod -> send function.
+const std::array<SendFn, 4> &sendTable()
+{
+	static const std::array<SendFn, 4> table{sendGet, sendPost, sendPut, sendDelete};
+	return table;
+}
 } // namespace
 
-HttpResponse httpGet(const QUrl &url, const QMap<QString, QString> &headers, int timeoutMs)
+HttpResponse httpRequest(HttpMethod method, const QUrl &url, const QMap<QString, QString> &headers,
+	const QByteArray &body, int timeoutMs)
 {
 	QNetworkAccessManager nam;
-	QNetworkReply *reply = nam.get(makeRequest(url, headers, timeoutMs));
+	const QNetworkRequest req = makeRequest(url, headers, timeoutMs);
+	const SendFn send = sendTable()[size_t(method)];
+	QNetworkReply *reply = send(nam, req, body);
 	QEventLoop loop;
 	QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
 	loop.exec();
 	// reply is a child of nam and is destroyed with it
 	return readReply(reply);
+}
+
+HttpResponse httpGet(const QUrl &url, const QMap<QString, QString> &headers, int timeoutMs)
+{
+	return httpRequest(HttpMethod::Get, url, headers, {}, timeoutMs);
 }
 
 QList<HttpResponse> httpGetBatch(const QList<QUrl> &urls, const QMap<QString, QString> &headers,

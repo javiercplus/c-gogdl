@@ -27,6 +27,19 @@ struct DownloadOptions : InfoOptions
 
 QString defaultConfigDir();
 
+struct CloudCredentials
+{
+	QString token; // scoped access token for cloud storage
+	QString clientId;
+	QString clientSecret;
+	QString userId;
+};
+
+// Resolves the game's cloud-save credentials (scoped token + user id) from its
+// build metadata, reusing the download/info fetch path.
+bool resolveCloudCredentials(const QString &gameId, const QString &platform, Auth &auth,
+	CloudCredentials *out, QString *error = nullptr);
+
 // Builds the same JSON shape as `gogdl info`.
 bool getInfo(const InfoOptions &opts, Auth &auth, QJsonObject *out, QString *error = nullptr);
 

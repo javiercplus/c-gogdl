@@ -1,7 +1,9 @@
 #include "auth.h"
 #include "content.h"
+#include "saves.h"
 
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -143,7 +145,10 @@ void usage()
 		<< "         [--password PASS] [--workers N] [--skip-dlcs]\n"
 		<< "  c-gogdl launch <install-path> <id> --platform windows|osx|linux\n"
 		<< "         [--wine BIN] [--wine-prefix DIR] [--wrapper CMD] [--no-wine]\n"
-		<< "         [--override-exe EXE] [--prefer-task N] [-- extra args...]\n";
+		<< "         [--override-exe EXE] [--prefer-task N] [-- extra args...]\n"
+		<< "  c-gogdl save-sync <id> --path DIR [--platform windows|osx|linux]\n"
+		<< "         [--dirname NAME] [--timestamp TS] [--prefer ACTION]\n"
+		<< "  c-gogdl save-clear <id> [--platform windows|osx|linux] [--dirname NAME]\n";
 }
 
 int syntaxError(const QString &message)
@@ -243,6 +248,56 @@ int cmdDownload(Cli &cli)
 
 	Auth auth(cli.authPath);
 	if (!downloadGame(opts, auth, &error))
+	{
+		QTextStream(stderr) << error << "\n";
+		return 1;
+	}
+	return 0;
+}
+
+OptionTable saveOptions(SaveOptions &opts)
+{
+	OptionTable table;
+	valueOption(table, {"--platform", "--os"}, opts.platform);
+	valueOption(table, {"--path", "-p"}, opts.path);
+	valueOption(table, {"--dirname"}, opts.dirname);
+	valueOption(table, {"--timestamp"}, opts.timestamp);
+	valueOption(table, {"--prefer"}, opts.preferAction);
+	return table;
+}
+
+int cmdSaveSync(Cli &cli)
+{
+	SaveOptions opts;
+	QStringList positionals;
+	QString error;
+	if (!parseOptions(cli.args, saveOptions(opts), positionals, nullptr, &error)) return syntaxError(error);
+	if (!checkPositionals(positionals, 1, 1, "save-sync: missing game id", &error)) return syntaxError(error);
+	opts.gameId = positionals.first();
+	if (opts.path.isEmpty()) return syntaxError("save-sync: missing --path");
+
+	Auth auth(cli.authPath);
+	if (!saveSync(opts, auth, &error))
+	{
+		QTextStream(stderr) << error << "\n";
+		return 1;
+	}
+	QTextStream(stdout) << QJsonDocument(QJsonObject{{{"timestamp", double(QDateTime::currentSecsSinceEpoch())}}})
+						.toJson(QJsonDocument::Compact) << "\n";
+	return 0;
+}
+
+int cmdSaveClear(Cli &cli)
+{
+	SaveOptions opts;
+	QStringList positionals;
+	QString error;
+	if (!parseOptions(cli.args, saveOptions(opts), positionals, nullptr, &error)) return syntaxError(error);
+	if (!checkPositionals(positionals, 1, 1, "save-clear: missing game id", &error)) return syntaxError(error);
+	opts.gameId = positionals.first();
+
+	Auth auth(cli.authPath);
+	if (!saveClear(opts, auth, &error))
 	{
 		QTextStream(stderr) << error << "\n";
 		return 1;
@@ -440,6 +495,8 @@ int main(int argc, char **argv)
 		{"info", cmdInfo},
 		{"download", cmdDownload},
 		{"launch", cmdLaunch},
+		{"save-sync", cmdSaveSync},
+		{"save-clear", cmdSaveClear},
 	};
 	const auto handler = commands.constFind(cli.command);
 	if (handler == commands.constEnd())

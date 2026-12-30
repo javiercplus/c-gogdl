@@ -545,6 +545,37 @@ QString defaultConfigDir()
 	return configDir();
 }
 
+bool resolveCloudCredentials(const QString &gameId, const QString &platform, Auth &auth,
+	CloudCredentials *out, QString *error)
+{
+	if (error) error->clear();
+	InfoOptions opts;
+	opts.gameId = gameId;
+	opts.platform = platform;
+	GameCtx ctx;
+	if (!loadGame(opts, auth, ctx, error)) return false;
+
+	const QString clientId = ctx.meta["clientId"].toString();
+	const QString clientSecret = ctx.meta["clientSecret"].toString();
+	if (clientId.isEmpty() || clientSecret.isEmpty())
+	{
+		return fail(error, QStringLiteral("Game has no cloud save credentials in its metadata"));
+	}
+
+	AuthCredentials scoped;
+	if (!auth.gameCredentials(clientId, clientSecret, &scoped, error)) return false;
+	if (!scoped.valid()) return fail(error, QStringLiteral("Invalid cloud save token"));
+
+	if (out)
+	{
+		out->token = scoped.accessToken;
+		out->clientId = clientId;
+		out->clientSecret = clientSecret;
+		out->userId = scoped.userId;
+	}
+	return true;
+}
+
 bool getInfo(const InfoOptions &opts, Auth &auth, QJsonObject *out, QString *error)
 {
 	if (error) error->clear();

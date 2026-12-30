@@ -63,7 +63,8 @@ bool Auth::save(QString *error)
 }
 
 bool Auth::exchange(const QString &grantType, const QString &paramName, const QString &paramValue,
-	const QString &clientId, const QString &clientSecret, AuthCredentials &out, QString *error)
+	const QString &clientId, const QString &clientSecret, AuthCredentials &out, QString *error,
+	bool withoutNewSession)
 {
 	QUrl url("https://auth.gog.com/token");
 	QUrlQuery q;
@@ -71,6 +72,7 @@ bool Auth::exchange(const QString &grantType, const QString &paramName, const QS
 	q.addQueryItem("client_secret", clientSecret);
 	q.addQueryItem("grant_type", grantType);
 	if (grantType == "authorization_code") q.addQueryItem("redirect_uri", kRedirect);
+	if (withoutNewSession) q.addQueryItem("without_new_session", "1");
 	q.addQueryItem(paramName, paramValue);
 	url.setQuery(q);
 
@@ -141,5 +143,44 @@ bool Auth::credentials(AuthCredentials *out, QString *error, const QString &clie
 		return false;
 	}
 	if (out) *out = creds;
+	return true;
+}
+
+bool Auth::gameCredentials(const QString &clientId, const QString &clientSecret,
+	AuthCredentials *out, QString *error)
+{
+	// Reuse a cached (and possibly expired -> refreshed) game token when present.
+	if (root.contains(clientId) && !root[clientId].toObject().isEmpty())
+	{
+		AuthCredentials cached;
+		QString ignored;
+		if (credentials(&cached, &ignored, clientId, clientSecret))
+		{
+			if (out) *out = cached;
+			return true;
+		}
+	}
+
+	// Derive a fresh scoped token from the main refresh token.
+	AuthCredentials main;
+	QString authError;
+	if (!credentials(&main, &authError))
+	{
+		if (error) *error = authError;
+		return false;
+	}
+	if (main.refreshToken.isEmpty())
+	{
+		if (error) *error = QStringLiteral("No refresh token available");
+		return false;
+	}
+
+	AuthCredentials scoped;
+	if (!exchange("refresh_token", "refresh_token", main.refreshToken, clientId, clientSecret,
+		scoped, error, true))
+	{
+		return false;
+	}
+	if (out) *out = scoped;
 	return true;
 }
