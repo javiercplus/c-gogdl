@@ -23,6 +23,7 @@ struct DownloadOptions : InfoOptions
 	QString path;
 	QString support;
 	int workers = 4;
+	bool verify = false; // re-check files on disk and re-download corrupt/missing ones
 };
 
 QString defaultConfigDir();

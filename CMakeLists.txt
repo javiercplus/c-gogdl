@@ -15,6 +15,12 @@ add_library(cgogdl STATIC
 	src/content.cpp
 	src/saves.cpp
 	src/sync.cpp
+	src/languages.cpp
+	src/imports.cpp
+	src/xdelta.cpp
+	src/dependencies.cpp
+	src/v1.cpp
+	src/linux.cpp
 )
 target_include_directories(cgogdl PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(cgogdl PUBLIC Qt6::Core Qt6::Network)
@@ -30,3 +36,11 @@ add_test(NAME gzip COMMAND gzip-test)
 add_executable(sync-test tests/sync_test.cpp)
 target_link_libraries(sync-test PRIVATE cgogdl)
 add_test(NAME sync COMMAND sync-test)
+
+add_executable(languages-test tests/languages_test.cpp)
+target_link_libraries(languages-test PRIVATE cgogdl)
+add_test(NAME languages COMMAND languages-test)
+
+add_executable(xdelta-test tests/xdelta_test.cpp)
+target_link_libraries(xdelta-test PRIVATE cgogdl)
+add_test(NAME xdelta COMMAND xdelta-test ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures)

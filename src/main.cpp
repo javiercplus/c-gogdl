@@ -1,5 +1,8 @@
 #include "auth.h"
 #include "content.h"
+#include "dependencies.h"
+#include "imports.h"
+#include "languages.h"
 #include "saves.h"
 
 #include <QCoreApplication>
@@ -142,13 +145,17 @@ void usage()
 		<< "         [--build ID] [--branch NAME] [--password PASS]\n"
 		<< "  c-gogdl [--auth-config-path PATH] download <id> --path DIR [--support DIR]\n"
 		<< "         [--platform windows|osx|linux] [--lang en-US] [--build ID] [--branch NAME]\n"
-		<< "         [--password PASS] [--workers N] [--skip-dlcs]\n"
+		<< "         [--password PASS] [--workers N] [--skip-dlcs] [--verify]\n"
+		<< "  c-gogdl repair <id> --path DIR [--platform ...] [--lang ...]\n"
 		<< "  c-gogdl launch <install-path> <id> --platform windows|osx|linux\n"
 		<< "         [--wine BIN] [--wine-prefix DIR] [--wrapper CMD] [--no-wine]\n"
 		<< "         [--override-exe EXE] [--prefer-task N] [-- extra args...]\n"
 		<< "  c-gogdl save-sync <id> --path DIR [--platform windows|osx|linux]\n"
 		<< "         [--dirname NAME] [--timestamp TS] [--prefer ACTION]\n"
-		<< "  c-gogdl save-clear <id> [--platform windows|osx|linux] [--dirname NAME]\n";
+		<< "  c-gogdl save-clear <id> [--platform windows|osx|linux] [--dirname NAME]\n"
+		<< "  c-gogdl lang-match --language LANG\n"
+		<< "  c-gogdl import --path DIR\n"
+		<< "  c-gogdl redist --ids a,b,c --path DIR [--workers N]\n";
 }
 
 int syntaxError(const QString &message)
@@ -230,13 +237,14 @@ int cmdInfo(Cli &cli)
 	return 0;
 }
 
-int cmdDownload(Cli &cli)
+int cmdDownloadLike(Cli &cli, bool forceVerify)
 {
 	DownloadOptions opts;
 	OptionTable table = commonOptions(opts);
 	valueOption(table, {"--path", "-p"}, opts.path);
 	valueOption(table, {"--support"}, opts.support);
 	intOption(table, {"--workers", "--max-workers"}, opts.workers, 1);
+	flagOption(table, {"--verify"}, opts.verify);
 	ignoreOption(table, {"--force-gen"});
 
 	QStringList positionals;
@@ -245,6 +253,7 @@ int cmdDownload(Cli &cli)
 	if (!checkPositionals(positionals, 1, 1, "download: missing game id", &error)) return syntaxError(error);
 	opts.gameId = positionals.first();
 	if (opts.path.isEmpty()) return syntaxError("download: missing --path");
+	opts.verify = opts.verify || forceVerify;
 
 	Auth auth(cli.authPath);
 	if (!downloadGame(opts, auth, &error))
@@ -254,6 +263,9 @@ int cmdDownload(Cli &cli)
 	}
 	return 0;
 }
+
+int cmdDownload(Cli &cli) { return cmdDownloadLike(cli, false); }
+int cmdRepair(Cli &cli) { return cmdDownloadLike(cli, true); }
 
 OptionTable saveOptions(SaveOptions &opts)
 {
@@ -298,6 +310,71 @@ int cmdSaveClear(Cli &cli)
 
 	Auth auth(cli.authPath);
 	if (!saveClear(opts, auth, &error))
+	{
+		QTextStream(stderr) << error << "\n";
+		return 1;
+	}
+	return 0;
+}
+
+int cmdLangMatch(Cli &cli)
+{
+	QString language;
+	OptionTable table;
+	valueOption(table, {"--language", "--lang", "-l"}, language);
+
+	QStringList positionals;
+	QString error;
+	if (!parseOptions(cli.args, table, positionals, nullptr, &error)) return syntaxError(error);
+	if (!checkPositionals(positionals, 0, 0, {}, &error)) return syntaxError(error);
+
+	const Language *lang = parseLanguage(language);
+	const QJsonObject out = lang ? languageToJson(*lang) : QJsonObject();
+	QTextStream(stdout) << QJsonDocument(out).toJson(QJsonDocument::Compact) << "\n";
+	return 0;
+}
+
+int cmdImport(Cli &cli)
+{
+	QString path;
+	OptionTable table;
+	valueOption(table, {"--path", "-p"}, path);
+
+	QStringList positionals;
+	QString error;
+	if (!parseOptions(cli.args, table, positionals, nullptr, &error)) return syntaxError(error);
+	if (!checkPositionals(positionals, 0, 0, {}, &error)) return syntaxError(error);
+	if (path.isEmpty()) return syntaxError("import: missing --path");
+
+	QJsonObject info;
+	if (!importInfo(path, &info, &error))
+	{
+		QTextStream(stderr) << error << "\n";
+		return 1;
+	}
+	QTextStream(stdout) << QJsonDocument(info).toJson(QJsonDocument::Compact) << "\n";
+	return 0;
+}
+
+int cmdRedist(Cli &cli)
+{
+	DependencyOptions opts;
+	QString ids;
+	OptionTable table;
+	valueOption(table, {"--ids"}, ids);
+	valueOption(table, {"--path", "-p"}, opts.path);
+	intOption(table, {"--workers", "--max-workers"}, opts.workers, 1);
+
+	QStringList positionals;
+	QString error;
+	if (!parseOptions(cli.args, table, positionals, nullptr, &error)) return syntaxError(error);
+	if (!checkPositionals(positionals, 0, 0, {}, &error)) return syntaxError(error);
+	if (ids.isEmpty()) return syntaxError("redist: missing --ids");
+	if (opts.path.isEmpty()) return syntaxError("redist: missing --path");
+	opts.ids = ids.split(',', Qt::SkipEmptyParts);
+
+	Auth auth(cli.authPath);
+	if (!downloadDependencies(opts, auth, &error))
 	{
 		QTextStream(stderr) << error << "\n";
 		return 1;
@@ -494,9 +571,15 @@ int main(int argc, char **argv)
 		{"auth", cmdAuth},
 		{"info", cmdInfo},
 		{"download", cmdDownload},
+		{"update", cmdDownload},
+		{"repair", cmdRepair},
 		{"launch", cmdLaunch},
 		{"save-sync", cmdSaveSync},
 		{"save-clear", cmdSaveClear},
+		{"lang-match", cmdLangMatch},
+		{"import", cmdImport},
+		{"redist", cmdRedist},
+		{"dependencies", cmdRedist},
 	};
 	const auto handler = commands.constFind(cli.command);
 	if (handler == commands.constEnd())

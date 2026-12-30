@@ -1,6 +1,8 @@
 #include "content.h"
 #include "http.h"
 #include "inflate.h"
+#include "linux.h"
+#include "v1.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -248,6 +250,25 @@ bool sameFile(const FileEntry &a, const FileEntry &b)
 		if (a.chunks[i].md5 != b.chunks[i].md5 || a.chunks[i].size != b.chunks[i].size) return false;
 	}
 	return true;
+}
+
+// Checks that the file actually on disk matches the manifest entry (whole-file
+// md5 or per-chunk md5). Used by the `repair` / verify path.
+bool fileMatchesDisk(const QString &full, const FileEntry &f)
+{
+	QFile file(full);
+	if (!file.open(QIODevice::ReadOnly)) return false;
+
+	if (!f.md5.isEmpty())
+	{
+		return md5Hex(file.readAll()) == f.md5;
+	}
+	for (const auto &c : f.chunks)
+	{
+		const QByteArray data = file.read(c.size);
+		if (data.size() != c.size || md5Hex(data) != c.md5) return false;
+	}
+	return file.read(1).isEmpty(); // no trailing bytes
 }
 
 bool fetchBuilds(const InfoOptions &opts, const QString &token, QJsonObject &builds, QString *error)
@@ -579,8 +600,11 @@ bool resolveCloudCredentials(const QString &gameId, const QString &platform, Aut
 bool getInfo(const InfoOptions &opts, Auth &auth, QJsonObject *out, QString *error)
 {
 	if (error) error->clear();
+	if (opts.platform == "linux") return linuxInfo(opts, auth, out, error);
+
 	GameCtx ctx;
 	if (!loadGame(opts, auth, ctx, error)) return false;
+	if (ctx.build["generation"].toInt() == 1) return v1Info(opts, auth, out, error);
 
 	const QString baseId = ctx.meta["baseProductId"].toString().isEmpty()
 		? opts.gameId : ctx.meta["baseProductId"].toString();
@@ -647,8 +671,11 @@ bool downloadGame(const DownloadOptions &opts, Auth &auth, QString *error)
 {
 	if (error) error->clear();
 	if (opts.path.isEmpty()) return fail(error, QStringLiteral("Missing --path"));
+	if (opts.platform == "linux") return linuxDownload(opts, auth, error);
+
 	GameCtx ctx;
 	if (!loadGame(opts, auth, ctx, error)) return false;
+	if (ctx.build["generation"].toInt() == 1) return v1Download(opts, auth, error);
 
 	Manifest manifest;
 	if (!parseNewManifest(opts, ctx.token, ctx.meta, ctx.build["version_name"].toString(), manifest, error))
@@ -679,7 +706,9 @@ bool downloadGame(const DownloadOptions &opts, Auth &auth, QString *error)
 		const QString full = safeJoin(f.support() ? supportRoot : installRoot, f.path);
 		if (full.isEmpty()) return fail(error, QStringLiteral("Unsafe path in manifest: %1").arg(f.path));
 		const auto oldIt = oldByPath.constFind(f.path.toLower());
-		const bool same = oldIt != oldByPath.constEnd() && sameFile(oldIt.value(), f) && QFileInfo::exists(full);
+		const bool same = oldIt != oldByPath.constEnd() && sameFile(oldIt.value(), f)
+			&& QFileInfo::exists(full)
+			&& (!opts.verify || fileMatchesDisk(full, f));
 		if (same) continue;
 		pending << Pending{f, full};
 		for (const auto &c : f.chunks) totalBytes += c.compressedSize;
