@@ -272,9 +272,13 @@ OptionTable saveOptions(SaveOptions &opts)
 	OptionTable table;
 	valueOption(table, {"--platform", "--os"}, opts.platform);
 	valueOption(table, {"--path", "-p"}, opts.path);
-	valueOption(table, {"--dirname"}, opts.dirname);
-	valueOption(table, {"--timestamp"}, opts.timestamp);
+	valueOption(table, {"--dirname", "--name"}, opts.dirname);
+	valueOption(table, {"--timestamp", "--ts"}, opts.timestamp);
 	valueOption(table, {"--prefer"}, opts.preferAction);
+	addOption(table, {"--force-download"}, {false, [&](const QString &, QString *) { opts.preferAction = "forcedownload"; return true; }});
+	addOption(table, {"--force-upload"}, {false, [&](const QString &, QString *) { opts.preferAction = "forceupload"; return true; }});
+	addOption(table, {"--skip-upload"}, {false, [&](const QString &, QString *) { opts.preferAction = "download"; return true; }});
+	addOption(table, {"--skip-download"}, {false, [&](const QString &, QString *) { opts.preferAction = "upload"; return true; }});
 	return table;
 }
 
@@ -284,8 +288,16 @@ int cmdSaveSync(Cli &cli)
 	QStringList positionals;
 	QString error;
 	if (!parseOptions(cli.args, saveOptions(opts), positionals, nullptr, &error)) return syntaxError(error);
-	if (!checkPositionals(positionals, 1, 1, "save-sync: missing game id", &error)) return syntaxError(error);
-	opts.gameId = positionals.first();
+	if (opts.path.isEmpty() && positionals.size() == 2)
+	{
+		opts.path = positionals.at(0);
+		opts.gameId = positionals.at(1);
+	}
+	else
+	{
+		if (!checkPositionals(positionals, 1, 1, "save-sync: missing game id", &error)) return syntaxError(error);
+		opts.gameId = positionals.first();
+	}
 	if (opts.path.isEmpty()) return syntaxError("save-sync: missing --path");
 
 	Auth auth(cli.authPath);
