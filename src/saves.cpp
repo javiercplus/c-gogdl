@@ -17,6 +17,8 @@
 #include <QTimeZone>
 #include <QUrl>
 
+#include <cstdio>
+
 namespace
 {
 const QString kCloudStorage = "https://cloudstorage.gog.com";
@@ -140,6 +142,18 @@ bool listCloud(const CloudCtx &c, const QString &syncPath, QList<SyncFile> *out,
 	return true;
 }
 
+void printSaveProgress(const char *action, int done, int total, const QString &path)
+{
+	std::printf("%s (%d/%d): %s\n", action, done, total, path.toUtf8().constData());
+	std::fflush(stdout);
+}
+
+void printSaveSummary(const char *msg)
+{
+	std::printf("%s\n", msg);
+	std::fflush(stdout);
+}
+
 bool downloadCloud(const CloudCtx &c, const SyncFile &f, QString *error)
 {
 	const HttpResponse r = httpRequest(HttpMethod::Get, QUrl(c.fileUrl(f.path)), c.headers());
@@ -228,19 +242,27 @@ bool saveSync(const SaveOptions &opts, Auth &auth, QString *error)
 	// Fast paths: one side is empty.
 	if (!local.isEmpty() && cloud.isEmpty())
 	{
-		for (const auto &f : local)
+		for (int i = 0; i < local.size(); ++i)
 		{
-			if (!uploadCloud(c, f, error)) return false;
+			printSaveProgress("Uploading", i + 1, int(local.size()), local.at(i).path);
+			if (!uploadCloud(c, local.at(i), error)) return false;
 		}
-		return commitCloud(c, error);
+		if (!commitCloud(c, error)) return false;
+		std::printf("Uploaded %d file(s).\n", int(local.size()));
+		std::fflush(stdout);
+		return true;
 	}
 	if (local.isEmpty() && !cloud.isEmpty())
 	{
-		for (const auto &f : downloadable)
+		for (int i = 0; i < downloadable.size(); ++i)
 		{
-			if (!downloadCloud(c, f, error)) return false;
+			printSaveProgress("Downloading", i + 1, int(downloadable.size()), downloadable.at(i).path);
+			if (!downloadCloud(c, downloadable.at(i), error)) return false;
 		}
-		return commitCloud(c, error);
+		if (!commitCloud(c, error)) return false;
+		std::printf("Downloaded %d file(s).\n", int(downloadable.size()));
+		std::fflush(stdout);
+		return true;
 	}
 
 	Classification cl = classify(local, cloud, opts.timestamp.toDouble());
@@ -249,17 +271,30 @@ bool saveSync(const SaveOptions &opts, Auth &auth, QString *error)
 	switch (cl.action)
 	{
 	case SyncAction::Upload:
-		for (const auto &f : cl.upload) if (!uploadCloud(c, f, error)) return false;
+		for (int i = 0; i < cl.upload.size(); ++i)
+		{
+			printSaveProgress("Uploading", i + 1, int(cl.upload.size()), cl.upload.at(i).path);
+			if (!uploadCloud(c, cl.upload.at(i), error)) return false;
+		}
 		for (const auto &f : cl.deleteCloud) if (!deleteCloud(c, f, error)) return false;
+		std::printf("Uploaded %d file(s).\n", int(cl.upload.size()));
+		std::fflush(stdout);
 		break;
 	case SyncAction::Download:
-		for (const auto &f : cl.download) if (!downloadCloud(c, f, error)) return false;
+		for (int i = 0; i < cl.download.size(); ++i)
+		{
+			printSaveProgress("Downloading", i + 1, int(cl.download.size()), cl.download.at(i).path);
+			if (!downloadCloud(c, cl.download.at(i), error)) return false;
+		}
 		for (const auto &f : cl.deleteLocal) QFile::remove(f.absolutePath);
+		std::printf("Downloaded %d file(s).\n", int(cl.download.size()));
+		std::fflush(stdout);
 		break;
 	case SyncAction::Conflict:
 		return fail(error, QStringLiteral("Files in conflict: use --prefer forceupload or forcedownload"));
 	case SyncAction::None:
-		break;
+		printSaveSummary("Already up to date (nothing to upload or download).");
+		return true;
 	}
 	return commitCloud(c, error);
 }
